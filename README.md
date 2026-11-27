@@ -27,8 +27,9 @@ PostgreSQL · React 19 · TypeScript · Vite · Docker · GitHub Actions
 - **Clean Architecture:** backend em quatro projetos (Domain, Application,
   Infrastructure, Api), com EF Core, PostgreSQL e migrations explícitas.
 - **Testes e CI:** 100 testes automatizados (xUnit) e GitHub Actions a cada
-  push e pull request na `master` (build e testes do backend; lint e build do
-  frontend).
+  push e pull request na `master`: build e testes do backend, checagem de
+  migrations, lint e build do frontend, e a stack Docker real (PostgreSQL +
+  migrations + API) com smoke test.
 - **Sobe com Docker Compose:** PostgreSQL, migrations e API com healthcheck,
   sem nenhum segredo no repositório (o frontend roda com o Vite).
 - **Preparado para produção:** rate limiting no login e cadastro, validação de
@@ -37,7 +38,8 @@ PostgreSQL · React 19 · TypeScript · Vite · Docker · GitHub Actions
   responsiva (menu lateral no mobile) e acessível.
 
 **[Como executar](#execução-com-docker)** · **[Arquitetura](#arquitetura)** ·
-**[Testes](#testes)** · **[Decisões técnicas](#principais-decisões-técnicas)** ·
+**[Testes](#testes)** · **[CI](#integração-contínua-github-actions)** ·
+**[Decisões técnicas](#principais-decisões-técnicas)** ·
 **[Limitações](#limitações-e-melhorias-futuras)**
 
 ---
@@ -283,9 +285,8 @@ npm run lint
 npm run build
 ```
 
-No GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)), os mesmos checks
-rodam a cada push e pull request na `master`: restore, build e testes do
-backend; `npm ci`, lint e build do frontend.
+Os mesmos checks rodam no GitHub Actions a cada push e pull request (veja
+[Integração contínua](#integração-contínua-github-actions)).
 
 O backend tem 100 testes em `backend/GameHub.Tests`:
 
@@ -308,6 +309,26 @@ reais) sobre um SQLite em arquivo temporário (cada requisição com a sua
 conexão, como no PostgreSQL): não precisam de PostgreSQL nem de segredos.
 O frontend não tem testes automatizados: a verificação é o lint e a checagem de
 tipos do build.
+
+---
+
+## Integração contínua (GitHub Actions)
+
+O workflow [`ci.yml`](.github/workflows/ci.yml) roda a cada push e pull request
+na `master` (e manualmente, pela aba Actions) em três jobs paralelos, com
+permissão só de leitura no repositório e tempo máximo por job. Um push novo na
+mesma branch cancela a execução anterior.
+
+| Job | O que verifica |
+| --- | -------------- |
+| **Backend (.NET)** | Restore, build Release e os 100 testes (unidade e integração REST/SignalR), com o relatório `.trx` publicado como artefato. Falha se o modelo do EF Core mudou sem uma migration nova (`dotnet ef migrations has-pending-model-changes`). |
+| **Frontend (React)** | `npm ci`, lint (Oxlint), checagem de tipos e build de produção. |
+| **Docker (Compose + PostgreSQL)** | Valida o `docker-compose.yml` e o override de produção, constrói a imagem da API e sobe a stack real (PostgreSQL, migrations bundle e API). Smoke test: API pronta, migrations aplicadas, 401 sem token, cadastro, login e criação de canal. A stack é removida no fim. |
+
+Nenhum segredo fica no repositório nem nas configurações do GitHub: a chave
+JWT e a senha do smoke test são geradas a cada execução e mascaradas no log;
+os demais valores são placeholders. Não há deploy automático (CD), já que o
+projeto não tem um ambiente hospedado.
 
 ---
 
@@ -561,7 +582,7 @@ GameHub/
 │   │   └── index.css            # Design system (tokens) e estilos
 │   ├── vite.config.ts           # Proxy de desenvolvimento
 │   └── .env.example
-├── .github/workflows/ci.yml     # CI: build, testes, lint (GitHub Actions)
+├── .github/workflows/ci.yml     # CI: backend, frontend e Docker (GitHub Actions)
 ├── docker-compose.yml           # PostgreSQL + migrate + API (ambiente local)
 ├── docker-compose.prod.yml      # Override de produção (valores obrigatórios)
 ├── .env.example                 # Variáveis do Docker Compose (JWT_KEY, produção)
